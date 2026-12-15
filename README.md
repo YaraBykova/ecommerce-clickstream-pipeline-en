@@ -1,49 +1,43 @@
 # Clickstream and the e-commerce purchase funnel
 
-## Project goal
-
-I wanted to find where shoppers most often stop on the way to a purchase and which product categories are worth a closer look. I used store events to build a funnel that follows product views, add-to-cart events, and purchases.
-
-The second part of the project was handling data that arrives in batches. A batch can arrive twice, and an event can turn up after its session has already been processed. The funnel has to stay accurate in both cases.
-
-**Stack** includes Python, PostgreSQL, SQL, Docker Compose, and Matplotlib.
-
 [Русская версия](https://github.com/YaraBykova/ecommerce-clickstream-pipeline)
 
-## Data
+## Project goal
 
-The source contains 885,129 events from September 24, 2020 to February 28, 2021. I used the session IDs from the source and kept sessions with an ID, exactly one user, and a duration of at most 24 hours. That left 806,078 events.
+Where do shoppers most often stop, and which product category should the store investigate first? I followed the steps from product view to purchase within a shopping session and compared which categories moved from browsing to the cart.
 
-Of those events, 27.17% are missing a category name. They still count toward the overall funnel. The category comparison uses events with a recorded category name. [Dataset on Kaggle](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-electronics-store)
+The project uses Python, PostgreSQL, SQL, Docker Compose, and Matplotlib.
 
-## Overall funnel
+## From product view to purchase
 
-Within each session, I looked for the first product view, the first add-to-cart event after that view, and the first purchase after the cart event. Each step has to occur later than the previous one. A session counts once at each step, and the products can differ from one step to the next.
+The source archive contains 885,129 events from September 24, 2020 through February 28, 2021. I kept sessions with a recorded ID, one user, and a duration of up to 24 hours. [Dataset on Kaggle](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-electronics-store)
 
-![Overall funnel showing 477,930 sessions with a view, 38,488 with a later add-to-cart event, and 19,065 with a purchase after the cart event.](docs/images/purchase-funnel.png)
+Within each session, I looked for the first product view, the first add-to-cart event after that view, and the first purchase after the cart event. A session counts once at each step. The products can differ from one step to the next.
 
-Of the 477,930 sessions with a product view, **8.05%** reached the cart and **3.99%** completed the full sequence through purchase. Both percentages in the chart use sessions with a view as the starting point. Among the 38,488 sessions that reached the cart, **49.53%** ended in a purchase.
+![E-commerce funnel showing 477,930 sessions with a view, 38,488 with a later add-to-cart event, and 19,065 with a purchase after the cart event.](docs/images/purchase-funnel.png)
 
-## Add-to-cart rates by category
+Of all sessions with a product view, **8.05% reached the cart** and **3.99% completed the full sequence through purchase**. Among sessions that reached the cart, **49.53%** ended in a purchase.
 
-For each category, I calculated the share of sessions in which someone viewed a product and then added a product from that same category to the cart. A session with views of both phones and laptops counts in both categories. Across 107 categories, 32,571 of the 344,777 session and category pairs with a view reached the cart. That gives an overall rate of **9.45%** for the category comparison.
+## How categories compare
 
-I kept categories with at least 1,000 sessions with a view and an add-to-cart rate below 9.45%. I then ranked them by the number of sessions with a view and no later add-to-cart event in the same category. The chart shows the top five.
+For each category, I checked whether a product from that category was added to the cart after a view. A session where someone viewed both phones and laptops counts in both categories. Across all 107 categories with a recorded name, **9.45%** of session and category pairs with a view reached the cart.
 
-![Add-to-cart rates by category. The left panel shows conversion rates and the right panel shows the number of sessions without a later add-to-cart event.](docs/images/category-cart-conversion.png)
+I kept categories with at least 1,000 sessions with a view and an add-to-cart rate below 9.45%. I ranked them by the number of sessions where no product from that category was added to the cart. The chart shows the first five.
 
-[Methodology and calculation tables](docs/methodology.md)
+![Comparison of five categories. The left panel shows add-to-cart rates and the right panel shows the number of sessions without an add-to-cart event.](docs/images/category-cart-conversion.png)
 
-## How the data gets from files to charts
+After session filtering, 27.17% of events had no recorded category name. Those events still count in the overall funnel. For the category comparison, I used the records with a category name. [Methodology and detailed calculations](docs/methodology.md)
 
-Python reads CSV and ZIP files and loads the events into PostgreSQL. The `raw` schema stores the source records, and `core` stores the sessions that passed filtering along with their related data. The SQL views in `mart` calculate the funnel and the category metrics. Matplotlib builds both charts from those views. I run PostgreSQL locally with Docker Compose.
+## How I checked the data load
 
-The loader registers each batch, so loading the same batch again adds zero rows. When a late event arrives, the pipeline recalculates only the sessions it affects. For example, a view at 10:00 and a purchase at 10:10 might arrive first. If an add-to-cart event recorded at 10:05 comes in later, the recalculated session reaches the purchase step. A load failure rolls back the database changes. Matching the same event across different batches requires a source event ID.
+Python reads CSV and ZIP files and loads the events into PostgreSQL. The `raw` schema keeps the original records, `core` holds the sessions, and SQL views in `mart` calculate the funnel and category metrics. Matplotlib builds the charts from those views. PostgreSQL runs through Docker Compose.
 
-[Load the data, build the charts, and run the tests](docs/setup.md)
+When I loaded the same batches again, the funnel figures stayed the same. I also checked that a late event is included when its session is recalculated. [Validation report](reports/batch-processing.md) · [How to run the project](docs/setup.md)
 
 ## Results and conclusions
 
-The biggest drop in the funnel was between viewing a product and adding it to the cart. I would start the follow-up with **phones**. Of the 49,264 sessions with a phone view, 4,261 included an add-to-cart event in that category, a rate of 8.65%. TVs had a lower rate of 4.02%. Phones had the most sessions without an add-to-cart event among the categories I selected, with **45,003**. I would start by finding which products account for most of those views and checking whether cart events are being recorded consistently.
+**The biggest drop happens right after the product view.** About 92% of sessions with a view ended without an add-to-cart event. Once an item was added, about half of those sessions reached a purchase. I would start by investigating what happens before shoppers add an item.
 
-To check that batch loading produced the same results, I split the full archive into nine batches and loaded them in order. The results matched a full rebuild across all nine tables and views I checked. Loading all batches again added zero rows. All 21 PostgreSQL integration tests passed, including the case where an add-to-cart event arrives after the purchase event even though it happened earlier. [Pipeline validation report](reports/batch-processing.md)
+**I would investigate phones first.** Fewer than 9% of sessions with a phone view reached the cart. Phones had the most sessions without an add-to-cart event among the five shortlisted categories. I would check whether phones were in stock and whether add-to-cart events were recorded consistently. Then I would compare that step on mobile and desktop.
+
+Measuring payment success requires records of payment attempts and their outcomes. The final step in this funnel counts recorded purchases.
